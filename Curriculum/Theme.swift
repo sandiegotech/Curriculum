@@ -120,6 +120,8 @@ struct Card<Content: View>: View {
 
 /// The navy band that opens the site's main pages.
 struct InkBand<Content: View>: View {
+    /// The band's two colours. Navy unless a level says otherwise.
+    var colors: [Color] = [Brand.ink, Color(hex: 0x1A3552)]
     @ViewBuilder var content: Content
 
     var body: some View {
@@ -129,7 +131,7 @@ struct InkBand<Content: View>: View {
             .frame(maxWidth: .infinity, alignment: .leading)
             .background(
                 LinearGradient(
-                    colors: [Brand.ink, Color(hex: 0x1A3552)],
+                    colors: colors,
                     startPoint: .leading,
                     endPoint: .topTrailing
                 )

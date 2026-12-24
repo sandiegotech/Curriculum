@@ -23,6 +23,9 @@ final class AppModel: ObservableObject {
     @Published private(set) var enrolled: [String] = []
     @Published private(set) var progress = WorkProgress()
     @Published var showSignIn = false
+    /// Whether the sign-in sheet was opened to make a new account. The steps
+    /// are the same either way; only the words differ.
+    @Published var signingUp = false
     @Published var tab: AppTab = .today
     /// Bumped on sign-in and sign-out so open web pages are rebuilt with the
     /// new session.
@@ -52,6 +55,7 @@ final class AppModel: ObservableObject {
         async let catalog: Void = loadCatalog()
         async let account: Void = refreshAccount()
         _ = await (catalog, account)
+        syncReminder()
     }
 
     // ── Catalog ──────────────────────────────────────────────────────────────
@@ -89,6 +93,28 @@ final class AppModel: ObservableObject {
         await refreshAccount()
     }
 
+    func beginSignIn(signUp: Bool = false) {
+        signingUp = signUp
+        showSignIn = true
+    }
+
+    /// Save the learner's name, address, or whether the address is public.
+    func updateProfile(name: String? = nil, handle: String? = nil, isPublic: Bool? = nil) async throws {
+        #if DEBUG
+        if debugStub {
+            var p = profile
+            if let name { p?.name = name }
+            if let handle { p?.handle = handle }
+            if let isPublic { p?.isPublic = isPublic }
+            setProfile(p)
+            return
+        }
+        #endif
+        setProfile(try await api.updateProfile(name: name, handle: handle, isPublic: isPublic))
+    }
+
+    func walletPass() async throws -> Data { try await api.walletPass() }
+
     func signOut() async {
         token = nil
         Keychain.token = nil
@@ -99,6 +125,7 @@ final class AppModel: ObservableObject {
         // picked up by whoever signs in next.
         await WebSession.signOut()
         webEpoch += 1
+        syncReminder()
     }
 
     private func setProfile(_ value: Profile?) {
@@ -136,6 +163,7 @@ final class AppModel: ObservableObject {
         if debugStub { return }
         #endif
         if let lessons = try? await api.progress() { progress = WorkProgress(lessons: lessons) }
+        syncReminder()
     }
 
     // ── Courses ──────────────────────────────────────────────────────────────
@@ -145,7 +173,7 @@ final class AppModel: ObservableObject {
     /// Add or remove a course. The screen changes at once and is put back if
     /// the server refuses.
     func toggleEnrollment(_ course: String) async {
-        guard isSignedIn else { showSignIn = true; return }
+        guard isSignedIn else { beginSignIn(signUp: true); return }
         let before = enrolled
         let adding = !before.contains(course)
         enrolled = adding ? before + [course] : before.filter { $0 != course }
@@ -165,6 +193,34 @@ final class AppModel: ObservableObject {
         return ids.compactMap(catalog.course)
     }
 
+    /// The one thing to do today: the next unfinished day in the course most
+    /// recently worked on, with the question it ends on.
+    struct TodayPick: Equatable {
+        let course: Course
+        let day: Course.Day
+        let question: String?
+        let begun: Bool
+    }
+
+    var todayPick: TodayPick? {
+        for course in myCourses {
+            let done = progress.days(in: course.id)
+            guard let day = course.nextDay(done: done) else { continue }
+            let question = course.planned.first { $0.n == day.n }?.question
+            return TodayPick(course: course, day: day, question: question, begun: !done.isEmpty)
+        }
+        return nil
+    }
+
+    var level: Level { Level.at(days: progress.totalDays) }
+
+    /// Keep the daily question in step with where the learner now is.
+    func syncReminder() {
+        let pick = isSignedIn ? todayPick : nil
+        let workedToday = progress.worked(on: Date())
+        Task { await Reminders.reschedule(pick: pick, workedToday: workedToday) }
+    }
+
     // ── Debug hooks (screenshots in CI; never in a release build) ────────────
 
     #if DEBUG
@@ -182,16 +238,26 @@ final class AppModel: ObservableObject {
         }
         if let id = env["CURRICULUM_DEBUG_COURSE"] { debugRoute = .course(id) }
         if let path = env["CURRICULUM_DEBUG_OPEN"] { debugRoute = .web(path: path, title: "") }
-        if env["CURRICULUM_DEBUG_SIGNIN"] != nil { showSignIn = true }
+        if let mode = env["CURRICULUM_DEBUG_SIGNIN"] { beginSignIn(signUp: mode == "signup") }
         if env["CURRICULUM_DEBUG_STUB"] != nil {
             // A made-up learner, so the signed-in screens can be seen without a code.
             debugStub = true
             token = "stub"
-            profile = Profile(email: "learner@example.com", role: "visitor", tester: false)
+            profile = Profile(email: "learner@example.com", role: "visitor", tester: false,
+                              name: env["CURRICULUM_DEBUG_STUB"] == "new" ? nil : "Ana Reyes",
+                              handle: env["CURRICULUM_DEBUG_STUB"] == "new" ? nil : "ana-reyes",
+                              isPublic: env["CURRICULUM_DEBUG_STUB"] != "new",
+                              since: "2026-12-01T18:00:00.000Z")
             enrolled = ["HUM-101", "CS-110", "MATH-110"]
-            progress = WorkProgress(lessons: [
-                LessonStamp(lesson: "/courses/HUM-101/day-01", updatedAt: "2026-12-20T10:00:00Z"),
-            ])
+            // CURRICULUM_DEBUG_DAYS=<n> fills in n days of work, to see a level.
+            let count = Int(env["CURRICULUM_DEBUG_DAYS"] ?? "") ?? 1
+            let courses = ["HUM-101", "CS-110", "MATH-110", "PHYS-110", "RHET-110", "SIG-101", "WKSP-101"]
+            let stamps = ["2026-12-21T18:00:00Z", "2026-12-22T18:00:00Z", "2026-12-24T18:00:00Z"]
+            progress = WorkProgress(lessons: (0..<count).map { i in
+                let course = i < 15 * courses.count ? courses[i / 15] : "X-\(100 + i / 15)"
+                return LessonStamp(lesson: String(format: "/courses/%@/day-%02d", course, i % 15 + 1),
+                                   updatedAt: stamps[i % stamps.count])
+            })
         }
     }
     #endif
