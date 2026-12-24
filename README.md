@@ -12,7 +12,7 @@ the two never drift: work done in one is in the other.
 | Target | `Curriculum` (SwiftUI, iOS 17+, iPhone and iPad) |
 | Bundle ID | `org.sandiegotech.Curriculum` |
 | Name on the phone | Curriculum |
-| Team | `72D37KMVAU` |
+| Team | `926H9QR62L` |
 
 ## How it fits the site
 

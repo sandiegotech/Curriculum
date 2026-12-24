@@ -7,7 +7,7 @@ options:
 settings:
   base:
     SWIFT_VERSION: "5.0"
-    DEVELOPMENT_TEAM: "72D37KMVAU"
+    DEVELOPMENT_TEAM: "926H9QR62L"
     CODE_SIGN_STYLE: Automatic
 targets:
   Curriculum:
