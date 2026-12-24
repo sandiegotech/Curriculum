@@ -42,7 +42,8 @@ struct API {
     func send<T: Decodable>(
         _ method: String,
         _ path: String,
-        body: [String: String]? = nil
+        body: [String: String]? = nil,
+        json: Data? = nil
     ) async throws -> T {
         var request = URLRequest(url: Site.url("/api" + path))
         request.httpMethod = method
@@ -50,6 +51,7 @@ struct API {
         request.setValue("application/json", forHTTPHeaderField: "Accept")
         if let token { request.setValue("Bearer " + token, forHTTPHeaderField: "Authorization") }
         if let body { request.httpBody = try JSONEncoder().encode(body) }
+        if let json { request.httpBody = json }
 
         let (data, response) = try await API.session.data(for: request)
         let status = (response as? HTTPURLResponse)?.statusCode ?? 0
@@ -84,6 +86,30 @@ struct API {
     func me() async throws -> Profile {
         let me: Me = try await send("GET", "/me")
         return me.profile
+    }
+
+    /// Change the Card's own details. Only what is given changes.
+    func updateProfile(name: String? = nil, handle: String? = nil, isPublic: Bool? = nil) async throws -> Profile {
+        var fields: [String: Any] = [:]
+        if let name { fields["name"] = name }
+        if let handle { fields["handle"] = handle }
+        if let isPublic { fields["public"] = isPublic }
+        let me: Me = try await send("PUT", "/me", json: JSONSerialization.data(withJSONObject: fields))
+        return me.profile
+    }
+
+    /// The learner's Card as a signed Apple Wallet pass (.pkpass bytes).
+    func walletPass() async throws -> Data {
+        var request = URLRequest(url: Site.url("/api/pass"))
+        if let token { request.setValue("Bearer " + token, forHTTPHeaderField: "Authorization") }
+        request.cachePolicy = .reloadIgnoringLocalCacheData
+        let (data, response) = try await API.session.data(for: request)
+        let status = (response as? HTTPURLResponse)?.statusCode ?? 0
+        guard (200..<300).contains(status) else {
+            let said = (try? JSONDecoder().decode(Failure.self, from: data))?.error
+            throw APIError(status: status, message: said ?? "The server answered \(status).")
+        }
+        return data
     }
 
     func progress() async throws -> [LessonStamp] {
