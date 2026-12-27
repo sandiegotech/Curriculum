@@ -21,6 +21,14 @@ the two never drift: work done in one is in the other.
 - **Today, Courses, a course's days, and the Card** are native screens. They read
   `/assets/catalog.json` and the account API (`/me`, `/progress`, `/enrollments`,
   `/enroll`, `/unenroll`).
+- **The Card** carries the learner's name, their level (days of finished work
+  out of 660, which sets the Card's color), and the address of their public
+  page, `learn.sandiegotech.org/<handle>` (`PUT /me`). The same levels are in
+  the site's `assets/js/profile.js` and `account/src/lib/levels.mjs`; change all
+  three together. **Add to Apple Wallet** fetches the Card as a pass the
+  account service signs (`GET /pass`).
+- **The daily question** is a local notification, off until the learner turns
+  it on (`Reminders.swift`).
 - **Lessons, the Portfolio, Day 0, the Path** and every other page are the site's
   own pages in a web view. `WebSession.swift` gives the web view the same
   `sdit_session` cookie the site sets for a browser, so answers written in the app
@@ -61,11 +69,22 @@ xcodebuild test -project Curriculum.xcodeproj -scheme Curriculum \
 
 Debug builds read a few environment variables so a screen can be opened
 directly for a screenshot (`CURRICULUM_DEBUG_TAB`, `CURRICULUM_DEBUG_COURSE`,
-`CURRICULUM_DEBUG_OPEN`, `CURRICULUM_DEBUG_SIGNIN`, `CURRICULUM_DEBUG_STUB`); see
+`CURRICULUM_DEBUG_OPEN`, `CURRICULUM_DEBUG_SIGNIN`, `CURRICULUM_DEBUG_STUB`,
+`CURRICULUM_DEBUG_DAYS` to see a level on the Card); see
 `AppModel.applyDebugHooks`. With `simctl launch` they need the `SIMCTL_CHILD_`
 prefix.
 
 ## TestFlight
+
+From this Mac, with the SDIT App Store Connect key in `~/.appstoreconnect/private_keys/`:
+
+```sh
+tools/appstore_build.sh --upload
+```
+
+It archives, signs with Xcode's SDIT sign-in, and uploads with the key. Raise
+`CURRENT_PROJECT_VERSION` in `project.yml` first; App Store Connect refuses a
+build number it has seen.
 
 The **iOS app** workflow (`.github/workflows/ios.yml`) builds, tests and
 screenshots the app on every push to `main`. Run by hand with

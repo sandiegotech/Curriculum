@@ -1,28 +1,57 @@
 import SwiftUI
 
-/// Passwordless sign-in: an email, then the six-digit code sent to it.
+/// Passwordless sign-in and sign-up: an email, then the six-digit code sent to
+/// it. The server makes the account the first time an address is verified, so
+/// both are the same two steps; a new learner is then asked what to be called.
 struct SignInView: View {
     @EnvironmentObject private var model: AppModel
     @Environment(\.dismiss) private var dismiss
 
-    private enum Step { case email, code }
-    private enum Field { case email, code }
+    private enum Step { case email, code, name }
+    private enum Field { case email, code, name }
 
     @State private var step = Step.email
     @State private var email = ""
     @State private var code = ""
+    @State private var name = ""
     @State private var message = ""
     @State private var working = false
     @FocusState private var focus: Field?
 
     private var cleanEmail: String { email.trimmingCharacters(in: .whitespacesAndNewlines) }
     private var cleanCode: String { code.filter(\.isNumber) }
+    private var cleanName: String { name.trimmingCharacters(in: .whitespacesAndNewlines) }
+
+    private var title: String {
+        if step == .name { return "What should we call you?" }
+        return model.signingUp ? "Create your SDIT Card" : "Sign in"
+    }
+
+    private var lead: String {
+        switch step {
+        case .name:
+            return "Your name goes on your Card and on your Portfolio. You can change it any time."
+        default:
+            return model.signingUp
+                ? "Free, and no password. Enter your email and we send a six-digit code. Your Card keeps your answers, your place in each course, and your Portfolio."
+                : "No password. Enter your email and we send a six-digit code. New here? The same steps make your account."
+        }
+    }
+
+    private var action: String {
+        switch step {
+        case .email: return "Email me a code"
+        case .code: return model.signingUp ? "Create my Card" : "Sign in"
+        case .name: return "Continue"
+        }
+    }
 
     private var canSubmit: Bool {
         if working { return false }
         switch step {
         case .email: return cleanEmail.contains("@") && cleanEmail.contains(".")
         case .code: return cleanCode.count == 6
+        case .name: return !cleanName.isEmpty && cleanName.count <= 60
         }
     }
 
@@ -30,12 +59,13 @@ struct SignInView: View {
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: 18) {
-                    Text("Your SDIT Card")
+                    Text(title)
                         .font(.display(34, relativeTo: .largeTitle))
                         .foregroundStyle(Brand.ink)
-                    Text("Sign in to keep your answers and your Portfolio on every device.")
+                    Text(lead)
                         .font(.body)
                         .foregroundStyle(Brand.inkSoft)
+                        .fixedSize(horizontal: false, vertical: true)
 
                     switch step {
                     case .email:
@@ -60,6 +90,15 @@ struct SignInView: View {
                                     if cleanCode.count == 6, !working { submit() }
                                 }
                         }
+                    case .name:
+                        field("Your name") {
+                            TextField("First and last", text: $name)
+                                .textContentType(.name)
+                                .textInputAutocapitalization(.words)
+                                .submitLabel(.done)
+                                .focused($focus, equals: .name)
+                                .onSubmit(submit)
+                        }
                     }
 
                     if !message.isEmpty {
@@ -72,7 +111,7 @@ struct SignInView: View {
                     Button(action: submit) {
                         HStack(spacing: 10) {
                             if working { ProgressView().tint(.white) }
-                            Text(step == .email ? "Email me a code" : "Sign in")
+                            Text(action)
                         }
                         .frame(maxWidth: .infinity)
                     }
@@ -86,6 +125,18 @@ struct SignInView: View {
                             code = ""
                             message = ""
                             focus = .email
+                        }
+                        .font(.subheadline)
+                        .foregroundStyle(Brand.marine)
+                    }
+                    if step == .name {
+                        Button("Not now") { dismiss() }
+                            .font(.subheadline)
+                            .foregroundStyle(Brand.marine)
+                    }
+                    if step == .email {
+                        Button(model.signingUp ? "Already have an account? Sign in" : "New here? Create an account") {
+                            model.signingUp.toggle()
                         }
                         .font(.subheadline)
                         .foregroundStyle(Brand.marine)
@@ -133,9 +184,21 @@ struct SignInView: View {
                     focus = .code
                 case .code:
                     try await model.verify(email: cleanEmail, code: cleanCode)
+                    // Someone new has no name yet: ask once, here.
+                    if model.profile?.displayName == nil {
+                        message = ""
+                        step = .name
+                        focus = .name
+                    } else {
+                        dismiss()
+                    }
+                case .name:
+                    try await model.updateProfile(name: cleanName)
                     dismiss()
                 }
             } catch let error as APIError {
+                // The name can always be added on the Card instead.
+                if step == .name, error.status == 404 { dismiss(); return }
                 message = error.message
                 if step == .code { code = "" }
             } catch {

@@ -15,7 +15,11 @@ struct TodayView: View {
                     if model.catalog == nil {
                         CatalogPlaceholder()
                     } else {
-                        if model.isSignedIn { myCourses }
+                        if model.isSignedIn {
+                            todayCard
+                            myCourses
+                        }
+                        thisWeek
                         openNow
                         curriculum
                     }
@@ -51,19 +55,120 @@ struct TodayView: View {
                     Text("Begin at Day 0 →")
                 }
                 .buttonStyle(PrimaryButtonStyle(onInk: true))
-                Button("Sign in") { model.showSignIn = true }
+                Button("Create a free account") { model.beginSignIn(signUp: true) }
                     .buttonStyle(SecondaryButtonStyle(onInk: true))
             }
             .padding(.top, 6)
+            Text("Every lesson is open without an account. An account keeps your answers and your place.")
+                .font(.footnote)
+                .foregroundStyle(.white.opacity(0.75))
+                .fixedSize(horizontal: false, vertical: true)
+            Button { model.beginSignIn() } label: {
+                (Text("Already have one? ") + Text("Sign in").underline())
+                    .font(.footnote.weight(.medium))
+                    .foregroundStyle(.white)
+            }
         }
     }
 
     private var signedInBand: some View {
         InkBand {
-            Eyebrow(text: "Your coursework", color: Brand.goldOnInk)
-            Text("My Courses")
+            Eyebrow(text: Self.dateLine(), color: Brand.goldOnInk)
+            Text(greeting)
                 .font(.display(38, relativeTo: .largeTitle))
                 .foregroundStyle(.white)
+                .fixedSize(horizontal: false, vertical: true)
+            WeekStrip(week: model.progress.week())
+                .padding(.top, 4)
+        }
+    }
+
+    private var greeting: String {
+        let first = model.profile?.displayName?.split(separator: " ").first.map(String.init)
+        let hour = Calendar.current.component(.hour, from: Date())
+        let hello = hour < 12 ? "Good morning" : (hour < 18 ? "Good afternoon" : "Good evening")
+        return first.map { "\(hello), \($0)." } ?? "\(hello)."
+    }
+
+    private static func dateLine() -> String {
+        let f = DateFormatter()
+        f.setLocalizedDateFormatFromTemplate("EEEEMMMMd")
+        return f.string(from: Date())
+    }
+
+    /// The one thing to do today: the next day, and the question it ends on.
+    @ViewBuilder
+    private var todayCard: some View {
+        if let pick = model.todayPick {
+            let workedToday = model.progress.worked(on: Date())
+            NavigationLink(value: Route.lesson(pick.day)) {
+                Card {
+                    VStack(alignment: .leading, spacing: 10) {
+                        Eyebrow(text: workedToday ? "Done for today · Next" : "Today")
+                        Text("\(pick.course.code) · Day \(pick.day.n)")
+                            .font(.mono(12))
+                            .tracking(1)
+                            .foregroundStyle(Brand.muted)
+                        Text(pick.day.title)
+                            .font(.display(28, relativeTo: .title))
+                            .foregroundStyle(Brand.ink)
+                            .multilineTextAlignment(.leading)
+                            .fixedSize(horizontal: false, vertical: true)
+                        if let question = pick.question, !question.isEmpty {
+                            Text(question)
+                                .font(.displayItalic(20, relativeTo: .body))
+                                .foregroundStyle(Brand.inkSoft)
+                                .multilineTextAlignment(.leading)
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
+                        Text(workedToday ? "Read ahead →" : "Read today’s lesson →")
+                            .font(.body.weight(.medium))
+                            .foregroundStyle(Brand.marine)
+                            .padding(.top, 2)
+                    }
+                }
+            }
+            .buttonStyle(.plain)
+            .accessibilityElement(children: .combine)
+        }
+    }
+
+    /// Days that publish this week, Monday to Sunday.
+    @ViewBuilder
+    private var thisWeek: some View {
+        let days = model.catalog?.publishing(inWeekOf: Date()) ?? []
+        if !days.isEmpty {
+            VStack(alignment: .leading, spacing: 10) {
+                Eyebrow(text: "New this week")
+                VStack(spacing: 0) {
+                    ForEach(days, id: \.self) { item in
+                        let row = HStack(alignment: .firstTextBaseline) {
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text("\(item.course.code) · Day \(item.n)")
+                                    .font(.mono(11))
+                                    .tracking(1)
+                                    .foregroundStyle(Brand.gold)
+                                Text(item.title)
+                                    .font(.display(21, relativeTo: .title3))
+                                    .foregroundStyle(item.released == nil ? Brand.muted : Brand.ink)
+                                    .multilineTextAlignment(.leading)
+                            }
+                            Spacer()
+                            Text(item.released == nil ? (PublishDate.label(item.publishes) ?? "Soon") : "Open")
+                                .font(.subheadline)
+                                .foregroundStyle(item.released == nil ? Brand.muted : Brand.live)
+                        }
+                        .padding(.vertical, 12)
+                        .contentShape(Rectangle())
+                        if let day = item.released {
+                            NavigationLink(value: Route.lesson(day)) { row }.buttonStyle(.plain)
+                        } else {
+                            row
+                        }
+                        Rectangle().fill(Brand.hairline).frame(height: 1)
+                    }
+                }
+            }
         }
     }
 
@@ -124,6 +229,33 @@ struct TodayView: View {
                 LinkRow(title: "The Degree", detail: "How the BA in Technology is built", route: .web(path: "/curriculum/index.html", title: "The Degree"))
             }
         }
+    }
+}
+
+/// Monday to Sunday: a filled mark for each day with finished work. No count
+/// and no streak, so a missed day is only an empty mark.
+struct WeekStrip: View {
+    let week: [(day: Date, worked: Bool)]
+
+    private static let letters = ["M", "T", "W", "T", "F", "S", "S"]
+
+    var body: some View {
+        HStack(spacing: 10) {
+            ForEach(Array(week.enumerated()), id: \.offset) { i, item in
+                let today = Calendar.current.isDateInToday(item.day)
+                VStack(spacing: 6) {
+                    Text(Self.letters[i % 7])
+                        .font(.mono(10))
+                        .foregroundStyle(.white.opacity(today ? 1 : 0.6))
+                    Rectangle()
+                        .fill(item.worked ? Brand.goldOnInk : Color.clear)
+                        .frame(width: 22, height: 22)
+                        .overlay(Rectangle().stroke(today ? Color.white : Color.white.opacity(0.35), lineWidth: 1))
+                }
+            }
+        }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("\(week.filter(\.worked).count) of 7 days worked this week")
     }
 }
 

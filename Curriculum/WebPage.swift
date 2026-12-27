@@ -306,7 +306,7 @@ struct WebScreen: View {
             }
         }
         .onAppear {
-            state.onSignIn = { model.showSignIn = true }
+            state.onSignIn = { model.beginSignIn() }
             state.open(Site.url(path), token: model.token, profile: model.profile)
         }
         .onDisappear {
